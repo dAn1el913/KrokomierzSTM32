@@ -57,6 +57,12 @@
 /** @brief MQTT QoS level for publishing (0, 1, or 2) */
 #define MQTT_QOS                    0
 
+/** @brief MQTT username for broker authentication (empty string to disable) */
+#define MQTT_USERNAME               ""
+
+/** @brief MQTT password for broker authentication (empty string to disable) */
+#define MQTT_PASSWORD               ""
+
 /** @brief Maximum number of MQTT connection retry attempts */
 #define MQTT_MAX_RETRIES            5
 

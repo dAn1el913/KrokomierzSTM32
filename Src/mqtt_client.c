@@ -20,6 +20,17 @@
 #include "MQTTConnect.h"
 #include "MQTTFormat.h"
 
+/* Forward declaration for PUBACK deserialization (defined in MQTTPublishClient.c) */
+extern int MQTTDeserialize_puback(unsigned char *packettype, unsigned char *dup,
+                                   unsigned short *packetid,
+                                   unsigned char *buf, int buflen);
+
+/* Forward declaration for PUBLISH serialization (defined in MQTTPublishClient.c) */
+extern int MQTTSerialize_publish(unsigned char *buf, int buflen,
+                                  unsigned char dup, unsigned char qos, unsigned char retained,
+                                  unsigned short packetid, MQTTString topicName,
+                                  unsigned char *payload, int payloadlen);
+
 /* ============================================================================
  * Private Helpers
  * ============================================================================ */
@@ -98,6 +109,21 @@ int8_t MQTT_Connect(MQTTClient_t *client, const char *broker_ip, uint16_t port, 
     connect_options.keepAliveInterval    = client->keepalive_s;
     connect_options.cleansession         = 1;
     connect_options.MQTTVersion          = 4; /* MQTT 3.1.1 */
+
+    /* Configure Last Will and Testament (LWT) so broker publishes "offline"
+     * to the status topic when the device disconnects unexpectedly. */
+    connect_options.willFlag = 1;
+    connect_options.will.topicName.cstring = MQTT_TOPIC_STATUS;
+    connect_options.will.message.cstring   = "offline";
+    connect_options.will.qos               = 1;
+    connect_options.will.retained           = 1;
+
+    /* Configure username/password authentication if credentials are set.
+     * Leave empty strings in config.h to disable authentication. */
+    if (MQTT_USERNAME[0] != '\0') {
+        connect_options.username.cstring = MQTT_USERNAME;
+        connect_options.password.cstring = MQTT_PASSWORD;
+    }
 
     /* Serialize the CONNECT packet into tx_buf */
     int serialize_len = MQTTSerialize_connect(
@@ -205,13 +231,22 @@ int8_t MQTT_Publish(MQTTClient_t *client, const char *topic, const char *payload
 
     client->last_activity = HAL_GetTick();
 
-    /* For QoS 1, we would wait for PUBACK here.
-     * For QoS 0 (fire and forget), we are done. */
+    /* For QoS 1, wait for PUBACK and validate packet ID */
     if (qos == 1) {
         int16_t recv_len = mqtt_transport_recv(client, client->rx_buf, MQTT_RX_BUFFER_SIZE, 3000);
         if (recv_len <= 0) {
             MQTT_DebugPrint("[MQTT] WARNING: No PUBACK received for QoS 1.\r\n");
             /* Not fatal - broker may still have received it */
+        } else {
+            unsigned char puback_type;
+            unsigned char puback_dup;
+            unsigned short puback_packet_id;
+            if (MQTTDeserialize_puback(&puback_type, &puback_dup, &puback_packet_id,
+                                        client->rx_buf, (int)recv_len) != 1) {
+                MQTT_DebugPrint("[MQTT] WARNING: Invalid PUBACK response.\r\n");
+            } else if (puback_packet_id != (client->packet_id - 1)) {
+                MQTT_DebugPrint("[MQTT] WARNING: PUBACK packet ID mismatch.\r\n");
+            }
         }
     }
 

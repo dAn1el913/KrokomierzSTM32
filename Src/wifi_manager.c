@@ -185,9 +185,17 @@ int8_t WiFi_TCP_Open(const char *host, uint16_t port, uint8_t *socket)
     WiFi_DebugPrint(msg);
 
     /* Use ISM43362 socket API to open TCP connection.
-     * The BSP provides WIFI_OpenClientConnection for TCP sockets. */
+     * The BSP provides WIFI_OpenClientConnection for TCP sockets.
+     *
+     * NOTE: This implementation always uses socket 0. The ISM43362 supports
+     * sockets 0-3, but only a single TCP connection is used here for MQTT.
+     * If the previous socket was not cleanly closed (e.g., link-layer drop),
+     * reopening socket 0 may fail. Callers should ensure WiFi_TCP_Close() is
+     * called before retrying, or reinitialize the Wi-Fi module if the socket
+     * is stuck. A future improvement could add a socket allocator to manage
+     * multiple concurrent connections. */
     WIFI_Status_t status = WIFI_OpenClientConnection(
-        0,                         /* Socket number (0-3) */
+        0,                         /* Socket number - always 0 (single-socket design) */
         WIFI_TCP_PROTOCOL,         /* TCP protocol */
         "",                        /* Local hostname (unused for client) */
         (uint8_t *)host,           /* Remote host IP */

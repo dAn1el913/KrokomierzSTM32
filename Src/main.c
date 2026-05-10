@@ -44,6 +44,12 @@ static MQTTClient_t mqtt_client;
 /** @brief Application state */
 static AppState_t app_state = APP_STATE_INIT;
 
+/** @brief Last published step count (for computing delta) */
+static uint32_t last_published_steps = 0;
+
+/** @brief Most recent raw accelerometer reading (x, y, z in milli-g) */
+static int16_t last_accel_xyz[3] = {0, 0, 0};
+
 /* ============================================================================
  * Private Function Prototypes
  * ============================================================================ */
@@ -133,8 +139,8 @@ int main(void)
         Error_Handler();
     }
 
-    /* Publish online status */
-    MQTT_Publish(&mqtt_client, MQTT_TOPIC_STATUS, "{\"status\":\"online\"}", MQTT_QOS);
+    /* Publish online status (plain text, as expected by the dashboard) */
+    MQTT_Publish(&mqtt_client, MQTT_TOPIC_STATUS, "online", MQTT_QOS);
 
     app_state = APP_STATE_RUNNING;
     Debug_Print("[INIT] Application running. Reading accelerometer...\r\n");
@@ -156,6 +162,11 @@ int main(void)
 
             int16_t accel_data[3]; /* x, y, z in milli-g */
             BSP_ACCELERO_AccGetXYZ(accel_data);
+
+            /* Store raw XYZ for publishing */
+            last_accel_xyz[0] = accel_data[0];
+            last_accel_xyz[1] = accel_data[1];
+            last_accel_xyz[2] = accel_data[2];
 
             /* Process sample through pedometer algorithm */
             Pedometer_ProcessSample(&pedometer_state,
@@ -186,6 +197,7 @@ int main(void)
 
         if (!MQTT_IsConnected(&mqtt_client) && WiFi_IsConnected()) {
             Debug_Print("[MAIN] MQTT disconnected! Attempting reconnection...\r\n");
+            MQTT_Init(&mqtt_client);
             MQTT_Connect(&mqtt_client, MQTT_BROKER_IP, MQTT_BROKER_PORT, MQTT_CLIENT_ID);
         }
     }
@@ -204,18 +216,21 @@ static void App_PublishData(void)
 
     char payload[128];
 
-    /* Publish step count */
-    uint32_t steps = Pedometer_GetStepCount(&pedometer_state);
+    /* Publish step count with schema expected by dashboard:
+     * step_count = steps since last publish, total_steps = cumulative */
+    uint32_t total_steps = Pedometer_GetStepCount(&pedometer_state);
+    uint32_t step_count = total_steps - last_published_steps;
+    last_published_steps = total_steps;
+
     snprintf(payload, sizeof(payload),
-             "{\"steps\":%lu,\"timestamp\":%lu}",
-             (unsigned long)steps, (unsigned long)HAL_GetTick());
+             "{\"step_count\":%lu,\"total_steps\":%lu}",
+             (unsigned long)step_count, (unsigned long)total_steps);
     MQTT_Publish(&mqtt_client, MQTT_TOPIC_STEPS, payload, MQTT_QOS);
 
-    /* Publish last filtered accelerometer magnitude */
-    int32_t mag = Pedometer_GetFilteredMagnitude(&pedometer_state);
+    /* Publish raw accelerometer XYZ (milli-g) as expected by dashboard */
     snprintf(payload, sizeof(payload),
-             "{\"magnitude\":%ld,\"timestamp\":%lu}",
-             (long)mag, (unsigned long)HAL_GetTick());
+             "{\"x\":%d,\"y\":%d,\"z\":%d}",
+             (int)last_accel_xyz[0], (int)last_accel_xyz[1], (int)last_accel_xyz[2]);
     MQTT_Publish(&mqtt_client, MQTT_TOPIC_ACCEL, payload, MQTT_QOS);
 
     /* Toggle LED to indicate activity */
