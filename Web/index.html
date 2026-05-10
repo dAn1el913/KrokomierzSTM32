@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Krokomierz IoT Dashboard</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, sans-serif;
+            background-color: #1a1a2e;
+            color: #e0e0e0;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 30px;
+            padding: 20px;
+            background: linear-gradient(135deg, #16213e, #0f3460);
+            border-radius: 12px;
+            border: 1px solid #1a3a6b;
+        }
+
+        header h1 {
+            font-size: 2em;
+            color: #4fc3f7;
+            margin-bottom: 5px;
+        }
+
+        header p {
+            color: #90a4ae;
+            font-size: 0.95em;
+        }
+
+        .connection-panel {
+            background: #16213e;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+            border: 1px solid #1a3a6b;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            align-items: center;
+        }
+
+        .connection-panel label {
+            font-size: 0.9em;
+            color: #90a4ae;
+        }
+
+        .connection-panel input {
+            flex: 1;
+            min-width: 200px;
+            padding: 10px 14px;
+            border: 1px solid #2a4a7b;
+            border-radius: 8px;
+            background: #0f3460;
+            color: #e0e0e0;
+            font-size: 0.95em;
+            outline: none;
+            transition: border-color 0.3s;
+        }
+
+        .connection-panel input:focus {
+            border-color: #4fc3f7;
+        }
+
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 0.9em;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .btn-connect {
+            background: #00c853;
+            color: #1a1a2e;
+        }
+
+        .btn-connect:hover {
+            background: #00e676;
+            transform: translateY(-1px);
+        }
+
+        .btn-disconnect {
+            background: #ff5252;
+            color: #fff;
+        }
+
+        .btn-disconnect:hover {
+            background: #ff1744;
+            transform: translateY(-1px);
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.9em;
+        }
+
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #ff5252;
+            transition: background 0.3s;
+        }
+
+        .status-dot.connected {
+            background: #00c853;
+            box-shadow: 0 0 8px rgba(0, 200, 83, 0.5);
+        }
+
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .card {
+            background: #16213e;
+            border-radius: 12px;
+            padding: 24px;
+            border: 1px solid #1a3a6b;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.3);
+        }
+
+        .card h2 {
+            font-size: 0.85em;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #90a4ae;
+            margin-bottom: 16px;
+        }
+
+        .step-counter {
+            grid-column: 1 / -1;
+            text-align: center;
+        }
+
+        .step-counter .value {
+            font-size: 5em;
+            font-weight: 700;
+            color: #4fc3f7;
+            text-shadow: 0 0 20px rgba(79, 195, 247, 0.3);
+            line-height: 1.2;
+        }
+
+        .step-counter .label {
+            font-size: 1.1em;
+            color: #90a4ae;
+            margin-top: 8px;
+        }
+
+        .step-counter .session-steps {
+            font-size: 1.2em;
+            color: #81c784;
+            margin-top: 4px;
+        }
+
+        .accel-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+        }
+
+        .accel-axis {
+            text-align: center;
+            padding: 16px 8px;
+            background: #0f3460;
+            border-radius: 8px;
+        }
+
+        .accel-axis .axis-label {
+            font-size: 0.8em;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 8px;
+        }
+
+        .accel-axis .axis-value {
+            font-size: 1.6em;
+            font-weight: 600;
+        }
+
+        .axis-x .axis-label { color: #ef5350; }
+        .axis-x .axis-value { color: #ef5350; }
+        .axis-y .axis-label { color: #66bb6a; }
+        .axis-y .axis-value { color: #66bb6a; }
+        .axis-z .axis-label { color: #42a5f5; }
+        .axis-z .axis-value { color: #42a5f5; }
+
+        .device-status {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .device-status .status-text {
+            font-size: 1.3em;
+            font-weight: 600;
+        }
+
+        .device-status .status-text.online { color: #00c853; }
+        .device-status .status-text.offline { color: #ff5252; }
+
+        .chart-container {
+            grid-column: 1 / -1;
+            position: relative;
+            height: 300px;
+        }
+
+        .chart-container canvas {
+            width: 100% !important;
+            height: 100% !important;
+        }
+
+        .history-section {
+            background: #16213e;
+            border-radius: 12px;
+            padding: 24px;
+            border: 1px solid #1a3a6b;
+            overflow-x: auto;
+        }
+
+        .history-section h2 {
+            font-size: 0.85em;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #90a4ae;
+            margin-bottom: 16px;
+        }
+
+        .history-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85em;
+        }
+
+        .history-table th {
+            text-align: left;
+            padding: 10px 12px;
+            border-bottom: 2px solid #2a4a7b;
+            color: #4fc3f7;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .history-table td {
+            padding: 8px 12px;
+            border-bottom: 1px solid #1a3a6b;
+            color: #cfd8dc;
+        }
+
+        .history-table tr:hover td {
+            background: #0f3460;
+        }
+
+        .history-table .no-data {
+            text-align: center;
+            color: #546e7a;
+            font-style: italic;
+            padding: 20px;
+        }
+
+        .log-panel {
+            background: #16213e;
+            border-radius: 12px;
+            padding: 20px;
+            margin-top: 20px;
+            border: 1px solid #1a3a6b;
+        }
+
+        .log-panel h2 {
+            font-size: 0.85em;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #90a4ae;
+            margin-bottom: 12px;
+        }
+
+        .log-messages {
+            font-family: 'Fira Code', 'Consolas', monospace;
+            font-size: 0.8em;
+            max-height: 150px;
+            overflow-y: auto;
+            padding: 10px;
+            background: #0a0a1a;
+            border-radius: 8px;
+        }
+
+        .log-messages p {
+            margin-bottom: 4px;
+            padding: 2px 0;
+        }
+
+        .log-messages .log-info { color: #4fc3f7; }
+        .log-messages .log-error { color: #ef5350; }
+        .log-messages .log-success { color: #66bb6a; }
+        .log-messages .log-data { color: #b0bec5; }
+
+        @media (max-width: 768px) {
+            body {
+                padding: 10px;
+            }
+
+            header h1 {
+                font-size: 1.5em;
+            }
+
+            .step-counter .value {
+                font-size: 3.5em;
+            }
+
+            .connection-panel {
+                flex-direction: column;
+            }
+
+            .connection-panel input {
+                width: 100%;
+            }
+
+            .dashboard-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .chart-container {
+                height: 200px;
+            }
+
+            .accel-grid {
+                grid-template-columns: repeat(3, 1fr);
+            }
+        }
+
+        @media (max-width: 480px) {
+            .step-counter .value {
+                font-size: 2.5em;
+            }
+
+            .accel-axis .axis-value {
+                font-size: 1.2em;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Krokomierz IoT Dashboard</h1>
+            <p>Real-time Pedometer Monitoring - STM32 B-L4S5I-IOT01A</p>
+        </header>
+
+        <!-- Connection Panel -->
+        <div class="connection-panel">
+            <label for="broker-url">Broker URL:</label>
+            <input type="text" id="broker-url" value="ws://localhost:9001/mqtt" placeholder="ws://host:port/path">
+            <button class="btn btn-connect" id="btn-connect" onclick="connectMQTT()">Connect</button>
+            <button class="btn btn-disconnect" id="btn-disconnect" onclick="disconnectMQTT()" disabled>Disconnect</button>
+            <div class="status-indicator">
+                <div class="status-dot" id="connection-dot"></div>
+                <span id="connection-status">Disconnected</span>
+            </div>
+        </div>
+
+        <!-- Main Dashboard Grid -->
+        <div class="dashboard-grid">
+            <!-- Step Counter Card -->
+            <div class="card step-counter">
+                <h2>Total Steps</h2>
+                <div class="value" id="step-count">0</div>
+                <div class="label">steps counted</div>
+                <div class="session-steps">Session: <span id="session-steps">0</span> steps</div>
+            </div>
+
+            <!-- Accelerometer Card -->
+            <div class="card">
+                <h2>Accelerometer (mg)</h2>
+                <div class="accel-grid">
+                    <div class="accel-axis axis-x">
+                        <div class="axis-label">X-Axis</div>
+                        <div class="axis-value" id="accel-x">--</div>
+                    </div>
+                    <div class="accel-axis axis-y">
+                        <div class="axis-label">Y-Axis</div>
+                        <div class="axis-value" id="accel-y">--</div>
+                    </div>
+                    <div class="accel-axis axis-z">
+                        <div class="axis-label">Z-Axis</div>
+                        <div class="axis-value" id="accel-z">--</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Device Status Card -->
+            <div class="card">
+                <h2>Device Status</h2>
+                <div class="device-status">
+                    <div class="status-dot" id="device-dot"></div>
+                    <span class="status-text offline" id="device-status">Offline</span>
+                </div>
+                <p style="margin-top: 12px; font-size: 0.85em; color: #546e7a;">
+                    Last update: <span id="last-update">--</span>
+                </p>
+            </div>
+
+            <!-- Chart Card -->
+            <div class="card chart-container">
+                <h2>Step Count Over Time</h2>
+                <canvas id="stepChart"></canvas>
+            </div>
+        </div>
+
+        <!-- History Table -->
+        <div class="history-section">
+            <h2>Data History (Last 20 Entries)</h2>
+            <table class="history-table">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Steps</th>
+                        <th>Total</th>
+                        <th>Accel X</th>
+                        <th>Accel Y</th>
+                        <th>Accel Z</th>
+                    </tr>
+                </thead>
+                <tbody id="history-body">
+                    <tr><td colspan="6" class="no-data">No data received yet. Connect to the MQTT broker to start monitoring.</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Log Panel -->
+        <div class="log-panel">
+            <h2>Connection Log</h2>
+            <div class="log-messages" id="log-messages"></div>
+        </div>
+    </div>
+
+    <script>
+        // ===== Application State =====
+        let mqttClient = null;
+        let isConnected = false;
+        let stepChart = null;
+        let historyData = [];
+        let lastAccel = { x: 0, y: 0, z: 0 };
+        let lastSteps = { step_count: 0, total_steps: 0 };
+
+        const MAX_HISTORY = 20;
+        const MAX_CHART_POINTS = 50;
+
+        // ===== Chart Initialization =====
+        function initChart() {
+            const ctx = document.getElementById('stepChart').getContext('2d');
+            stepChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Total Steps',
+                        data: [],
+                        borderColor: '#4fc3f7',
+                        backgroundColor: 'rgba(79, 195, 247, 0.1)',
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.4,
+                        pointRadius: 3,
+                        pointBackgroundColor: '#4fc3f7'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            labels: {
+                                color: '#90a4ae',
+                                font: { size: 12 }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { color: '#546e7a', maxRotation: 45 },
+                            grid: { color: 'rgba(42, 74, 123, 0.3)' }
+                        },
+                        y: {
+                            ticks: { color: '#546e7a' },
+                            grid: { color: 'rgba(42, 74, 123, 0.3)' },
+                            beginAtZero: true
+                        }
+                    },
+                    animation: {
+                        duration: 300
+                    }
+                }
+            });
+        }
+
+        // ===== MQTT Connection =====
+        function connectMQTT() {
+            const brokerUrl = document.getElementById('broker-url').value.trim();
+            if (!brokerUrl) {
+                logMessage('Please enter a broker URL.', 'error');
+                return;
+            }
+
+            // Parse the WebSocket URL
+            let url;
+            try {
+                url = new URL(brokerUrl);
+            } catch (e) {
+                logMessage('Invalid URL format. Use ws://host:port/path', 'error');
+                return;
+            }
+
+            const host = url.hostname;
+            const port = parseInt(url.port) || 9001;
+            const path = url.pathname || '/mqtt';
+            const useSSL = url.protocol === 'wss:';
+            const clientId = 'krokomierz_web_' + Math.random().toString(16).substr(2, 8);
+
+            logMessage('Connecting to ' + host + ':' + port + path + '...', 'info');
+
+            mqttClient = new Paho.MQTT.Client(host, port, path, clientId);
+
+            mqttClient.onConnectionLost = onConnectionLost;
+            mqttClient.onMessageArrived = onMessageArrived;
+
+            const connectOptions = {
+                onSuccess: onConnectSuccess,
+                onFailure: onConnectFailure,
+                timeout: 10,
+                useSSL: useSSL,
+                keepAliveInterval: 30,
+                cleanSession: true
+            };
+
+            try {
+                mqttClient.connect(connectOptions);
+            } catch (e) {
+                logMessage('Connection error: ' + e.message, 'error');
+            }
+
+            document.getElementById('btn-connect').disabled = true;
+        }
+
+        function onConnectSuccess() {
+            isConnected = true;
+            updateConnectionUI(true);
+            logMessage('Connected to MQTT broker successfully!', 'success');
+
+            // Subscribe to all pedometer topics
+            mqttClient.subscribe('krokomierz/steps', { qos: 0 });
+            mqttClient.subscribe('krokomierz/accel', { qos: 0 });
+            mqttClient.subscribe('krokomierz/status', { qos: 0 });
+
+            logMessage('Subscribed to krokomierz/steps, krokomierz/accel, krokomierz/status', 'info');
+        }
+
+        function onConnectFailure(responseObject) {
+            isConnected = false;
+            updateConnectionUI(false);
+            const msg = responseObject.errorMessage || 'Unknown error';
+            logMessage('Connection failed: ' + msg, 'error');
+            document.getElementById('btn-connect').disabled = false;
+        }
+
+        function onConnectionLost(responseObject) {
+            isConnected = false;
+            updateConnectionUI(false);
+            if (responseObject.errorCode !== 0) {
+                logMessage('Connection lost: ' + responseObject.errorMessage, 'error');
+            } else {
+                logMessage('Disconnected from broker.', 'info');
+            }
+        }
+
+        function disconnectMQTT() {
+            if (mqttClient && isConnected) {
+                try {
+                    mqttClient.disconnect();
+                } catch (e) {
+                    logMessage('Disconnect error: ' + e.message, 'error');
+                }
+                isConnected = false;
+                updateConnectionUI(false);
+                logMessage('Disconnected.', 'info');
+            }
+        }
+
+        // ===== Message Handling =====
+        function onMessageArrived(message) {
+            const topic = message.destinationName;
+            const payload = message.payloadString;
+
+            try {
+                if (topic === 'krokomierz/steps') {
+                    handleStepsMessage(JSON.parse(payload));
+                } else if (topic === 'krokomierz/accel') {
+                    handleAccelMessage(JSON.parse(payload));
+                } else if (topic === 'krokomierz/status') {
+                    handleStatusMessage(payload);
+                }
+            } catch (e) {
+                logMessage('Error parsing message on ' + topic + ': ' + e.message, 'error');
+            }
+
+            updateLastUpdate();
+        }
+
+        function handleStepsMessage(data) {
+            const stepCount = data.step_count || 0;
+            const totalSteps = data.total_steps || 0;
+
+            lastSteps = { step_count: stepCount, total_steps: totalSteps };
+
+            document.getElementById('step-count').textContent = totalSteps.toLocaleString();
+            document.getElementById('session-steps').textContent = stepCount.toLocaleString();
+
+            // Update chart
+            const timeLabel = new Date().toLocaleTimeString();
+            stepChart.data.labels.push(timeLabel);
+            stepChart.data.datasets[0].data.push(totalSteps);
+
+            if (stepChart.data.labels.length > MAX_CHART_POINTS) {
+                stepChart.data.labels.shift();
+                stepChart.data.datasets[0].data.shift();
+            }
+
+            stepChart.update();
+
+            // Update history
+            addHistoryEntry(stepCount, totalSteps, lastAccel.x, lastAccel.y, lastAccel.z);
+
+            logMessage('Steps: +' + stepCount + ' (total: ' + totalSteps + ')', 'data');
+        }
+
+        function handleAccelMessage(data) {
+            const x = data.x !== undefined ? data.x : 0;
+            const y = data.y !== undefined ? data.y : 0;
+            const z = data.z !== undefined ? data.z : 0;
+
+            lastAccel = { x: x, y: y, z: z };
+
+            document.getElementById('accel-x').textContent = x.toFixed(0);
+            document.getElementById('accel-y').textContent = y.toFixed(0);
+            document.getElementById('accel-z').textContent = z.toFixed(0);
+        }
+
+        function handleStatusMessage(payload) {
+            const statusText = payload.trim().toLowerCase();
+            const deviceDot = document.getElementById('device-dot');
+            const deviceStatus = document.getElementById('device-status');
+
+            if (statusText === 'online') {
+                deviceDot.classList.add('connected');
+                deviceStatus.textContent = 'Online';
+                deviceStatus.className = 'status-text online';
+                logMessage('Device is ONLINE', 'success');
+            } else {
+                deviceDot.classList.remove('connected');
+                deviceStatus.textContent = 'Offline';
+                deviceStatus.className = 'status-text offline';
+                logMessage('Device is OFFLINE', 'error');
+            }
+        }
+
+        // ===== UI Helpers =====
+        function updateConnectionUI(connected) {
+            const dot = document.getElementById('connection-dot');
+            const status = document.getElementById('connection-status');
+            const btnConnect = document.getElementById('btn-connect');
+            const btnDisconnect = document.getElementById('btn-disconnect');
+
+            if (connected) {
+                dot.classList.add('connected');
+                status.textContent = 'Connected';
+                btnConnect.disabled = true;
+                btnDisconnect.disabled = false;
+            } else {
+                dot.classList.remove('connected');
+                status.textContent = 'Disconnected';
+                btnConnect.disabled = false;
+                btnDisconnect.disabled = true;
+            }
+        }
+
+        function updateLastUpdate() {
+            document.getElementById('last-update').textContent = new Date().toLocaleTimeString();
+        }
+
+        function addHistoryEntry(stepCount, totalSteps, ax, ay, az) {
+            const timestamp = new Date().toLocaleTimeString();
+            historyData.unshift({
+                time: timestamp,
+                steps: stepCount,
+                total: totalSteps,
+                ax: ax,
+                ay: ay,
+                az: az
+            });
+
+            if (historyData.length > MAX_HISTORY) {
+                historyData.pop();
+            }
+
+            renderHistoryTable();
+        }
+
+        function renderHistoryTable() {
+            const tbody = document.getElementById('history-body');
+
+            if (historyData.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="no-data">No data received yet.</td></tr>';
+                return;
+            }
+
+            let html = '';
+            for (const entry of historyData) {
+                html += '<tr>';
+                html += '<td>' + entry.time + '</td>';
+                html += '<td>' + entry.steps + '</td>';
+                html += '<td>' + entry.total.toLocaleString() + '</td>';
+                html += '<td>' + (typeof entry.ax === 'number' ? entry.ax.toFixed(0) : '--') + '</td>';
+                html += '<td>' + (typeof entry.ay === 'number' ? entry.ay.toFixed(0) : '--') + '</td>';
+                html += '<td>' + (typeof entry.az === 'number' ? entry.az.toFixed(0) : '--') + '</td>';
+                html += '</tr>';
+            }
+
+            tbody.innerHTML = html;
+        }
+
+        function logMessage(msg, type) {
+            const logDiv = document.getElementById('log-messages');
+            const p = document.createElement('p');
+            const timestamp = new Date().toLocaleTimeString();
+            p.className = 'log-' + (type || 'info');
+            p.textContent = '[' + timestamp + '] ' + msg;
+            logDiv.appendChild(p);
+            logDiv.scrollTop = logDiv.scrollHeight;
+
+            // Keep only last 100 log messages
+            while (logDiv.children.length > 100) {
+                logDiv.removeChild(logDiv.firstChild);
+            }
+        }
+
+        // ===== Initialize =====
+        window.addEventListener('load', function() {
+            initChart();
+            logMessage('Dashboard ready. Enter broker URL and click Connect.', 'info');
+        });
+
+        // Allow Enter key in URL field to trigger connect
+        document.addEventListener('DOMContentLoaded', function() {
+            document.getElementById('broker-url').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter' && !isConnected) {
+                    connectMQTT();
+                }
+            });
+        });
+    </script>
+</body>
+</html>
